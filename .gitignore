@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+processed/
+out/
+results/
+data_raw/

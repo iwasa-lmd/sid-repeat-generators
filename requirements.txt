@@ -1,0 +1,17 @@
+torch>=2.4
+numpy
+pandas
+scipy
+scikit-learn
+tqdm
+gin-config
+matplotlib
+pyarrow
+einops
+transformers
+sentence-transformers
+accelerate
+faiss-cpu
+k-means-constrained
+joblib
+wandb
