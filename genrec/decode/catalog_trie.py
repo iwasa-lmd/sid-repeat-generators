@@ -55,3 +55,27 @@ class TrieProcessor:
         sl = slice(j * CB + 1, j * CB + 1 + CB)
         out[:, sl] = torch.where(allow, logits[:, sl], torch.full_like(logits[:, sl], float('-inf')))
         return out
+
+
+class ChainedProcessor:
+
+    def __init__(self, *procs):
+        self.procs = [p for p in procs if p is not None]
+
+    def __call__(self, step, logits, decoder_input_ids):
+        for p in self.procs:
+            logits = p(step, logits, decoder_input_ids)
+        return logits
+
+
+def combine(*procs):
+    procs = [p for p in procs if p is not None]
+    if not procs:
+        return None
+    return procs[0] if len(procs) == 1 else ChainedProcessor(*procs)
+
+
+def build_catalog_processor(sid_index, processed_dir, min_sessions, device):
+    catalog = catalog_item_ids(processed_dir, min_sessions)
+    allowed = {tuple((int(c) for c in sid_index[t])) for t in sid_index if t in catalog}
+    return TrieProcessor(allowed, device)

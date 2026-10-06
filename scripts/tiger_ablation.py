@@ -17,10 +17,12 @@ sys.path.insert(0, str(GENREC_ROOT))
 import logging
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s', level=logging.INFO, datefmt='%H:%M:%S')
 logger = logging.getLogger(__name__)
+from genrec.decode.catalog_trie import build_catalog_processor, combine
 from genrec.models.tiger import Tiger
 from genrec.data.music4all_tiger import Music4AllTIGERDataset
 from genrec.trainers.music4all_tiger_trainer import tiger_eval_collate, sids_to_track_ids, evaluate_session_tiger
 from genrec.trainers.music4all_sasrec_trainer import compute_repeat_explore_metrics
+CATALOG_PROC = None
 DEFAULT_MODEL_CONFIG = {'num_layers': 4, 'num_decoder_layers': 4, 'd_model': 128, 'd_ff': 1024, 'num_heads': 6, 'd_kv': 64, 'dropout_rate': 0.1, 'vocab_size': 1025, 'pad_token_id': 0, 'eos_token_id': 0, 'feed_forward_proj': 'relu', 'sem_id_dim': 4}
 DEFAULT_DATASET_CONFIG = {'sid_type': 'content', 'l_history': 20, 'k_target': 10, 'min_sessions': 50, 'n_test_sessions': 10, 'n_valid_sessions': 5, 'train_step': 5, 'codebook_size': 256, 'sem_id_dim': 4}
 
@@ -34,6 +36,7 @@ def parse_args():
     p.add_argument('--n_sample', type=int, default=500)
     p.add_argument('--fast', action='store_true')
     p.add_argument('--lambdas', default=None)
+    p.add_argument('--unconstrained', action='store_true')
     return p.parse_args()
 
 def load_model(checkpoint_path: str, device: torch.device) -> Tiger:
@@ -106,7 +109,7 @@ def run_eval(model: Tiger, test_ds: Music4AllTIGERDataset, sample_history_sets: 
             input_ids = batch['input_ids'].to(device)
             attention_mask = batch['attention_mask'].to(device)
             B_cur = input_ids.size(0)
-            preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=num_beams, do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, num_return_sequences=K, logit_processor=logit_processor)
+            preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=num_beams, do_sample=do_sample, temperature=temperature, top_k=top_k, top_p=top_p, num_return_sequences=K, logit_processor=combine(CATALOG_PROC, logit_processor))
             preds = preds[:, 1:]
             preds = preds.reshape(B_cur, K, sem_id_dim).cpu()
             for i, meta in enumerate(batch['meta']):
@@ -163,7 +166,7 @@ def run_E3(model, test_ds, sample_history_sets, history_sids_map, device, batch_
             attention_mask = batch['attention_mask'].to(device)
             B_cur = input_ids.size(0)
             num_beams = 20
-            preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=num_beams)
+            preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=num_beams, logit_processor=CATALOG_PROC)
             preds = preds[:, 1:]
             preds = preds.reshape(B_cur, num_beams, sem_id_dim).cpu().numpy()
             raw_preds = preds.copy()
@@ -346,7 +349,7 @@ def run_E7(model, test_ds, sample_history_sets, history_sids_map, device, batch_
                     lp = None
                 else:
                     lp = HistorySuppressLogitProcessor(batch_history_raw_sids=batch_history_raw_sids, lambda_val=lam, batch_size=B_cur, num_beams=num_beams, sem_id_dim=sem_id_dim, codebook_size=codebook_size)
-                preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=num_beams, logit_processor=lp)
+                preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=num_beams, logit_processor=combine(CATALOG_PROC, lp))
                 preds = preds[:, 1:]
                 preds = preds.reshape(B_cur, num_beams, sem_id_dim).cpu()
                 for i, meta in enumerate(batch['meta']):
@@ -400,6 +403,9 @@ def main():
     processed_dir = str(ROOT / args.processed_dir)
     test_ds, sample_history_sets = load_dataset(processed_dir, fast=args.fast)
     model = load_model(checkpoint_path, device)
+    global CATALOG_PROC
+    if not args.unconstrained:
+        CATALOG_PROC = build_catalog_processor(test_ds.sid_index, processed_dir, DEFAULT_DATASET_CONFIG['min_sessions'], device)
     needs_history_sids = any((e in experiments_to_run for e in ('E3', 'E7')))
     history_sids_map = build_history_sids_map(test_ds) if needs_history_sids else {}
     all_results = {}

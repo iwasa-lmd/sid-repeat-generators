@@ -41,6 +41,8 @@ def main():
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--epochs", type=int, default=None)
     p.add_argument("--no-resume", dest="resume", action="store_false")
+    p.add_argument("--eval_every", type=int, default=None)
+    p.add_argument("--patience", type=int, default=None)
     p.add_argument("--unconstrained", action="store_true")
     p.add_argument("--fast", action="store_true")
     p.add_argument("--dry_run", action="store_true")
@@ -50,6 +52,12 @@ def main():
     module, fn, kwargs = resolve(args.model, args.dataset, args.seed)
     if args.epochs is not None:
         kwargs["epochs"] = args.epochs
+    if args.eval_every is not None and "eval_valid_every_n_epochs" in kwargs:
+        kwargs["eval_valid_every_n_epochs"] = args.eval_every
+    if args.patience is not None:
+        for key in ("early_stop_patience", "patience"):
+            if key in kwargs:
+                kwargs[key] = args.patience
     if args.unconstrained:
         kwargs["catalog_constrained"] = False
     if args.fast:

@@ -62,7 +62,7 @@ scripts/run_seeds.sh sasrec yambda 42 43 44
 
 For the training curves, set `TIGER_EPOCH_CKPT_DIR` to also save one checkpoint per epoch; the per-epoch exact scoring of the paper uses these checkpoints with `scripts/audit_h4_mass_compare.py --checkpoint`. On Yambda, test targets without a Semantic ID are dropped for every model (`reeval_pisa.py --align_index`).
 
-Results are written to `out/<model>/<dataset>/seed<seed>/` (`test_metrics_pisa.json`, `test_predictions.pkl`, `best_model.pt`). Re-running with the same arguments resumes an interrupted run. Decoding of the Semantic-ID models is restricted to the baselines' catalog by default (`--unconstrained` turns this off). `--dry_run` prints the resolved configuration without training; `--fast --epochs 1` is a quick smoke test.
+Results are written to `out/<model>/<dataset>/seed<seed>/` (`test_metrics_pisa.json`, `test_predictions.pkl`, `best_model.pt`). Re-running with the same arguments resumes an interrupted run. Decoding of the Semantic-ID models is restricted to the baselines' catalog by default, in training-time validation and test evaluation as well as in `scripts/tiger_ablation.py` (beam widths, sampling, decoding-time penalty); `--unconstrained` turns this off in both. The training curves use `--eval_every 1` (validation after every epoch); `--patience` overrides the early-stopping patience. `--dry_run` prints the resolved configuration without training; `--fast --epochs 1` is a quick smoke test.
 
 ## Analyses
 

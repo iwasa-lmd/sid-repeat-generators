@@ -447,15 +447,15 @@ class T5ForConditionalGeneration(nn.Module):
         if do_sample:
             if output_scores:
                 raise NotImplementedError('output_scores is only supported with beam search (num_beams>1)')
-            return self._sampling_generate(encoder_outputs, attention_mask, batch_size, max_length, num_return_sequences, temperature, top_k, top_p)
+            return self._sampling_generate(encoder_outputs, attention_mask, batch_size, max_length, num_return_sequences, temperature, top_k, top_p, logit_processor=logit_processor)
         elif num_beams == 1:
             if output_scores:
                 raise NotImplementedError('output_scores is only supported with beam search (num_beams>1)')
-            return self._greedy_generate(encoder_outputs, attention_mask, batch_size, max_length)
+            return self._greedy_generate(encoder_outputs, attention_mask, batch_size, max_length, logit_processor=logit_processor)
         else:
             return self._beam_search(encoder_outputs, attention_mask, batch_size, max_length, num_beams, num_return_sequences, logit_processor=logit_processor, output_scores=output_scores)
 
-    def _sampling_generate(self, encoder_outputs, attention_mask, batch_size, max_length, num_return_sequences, temperature, top_k, top_p) -> torch.LongTensor:
+    def _sampling_generate(self, encoder_outputs, attention_mask, batch_size, max_length, num_return_sequences, temperature, top_k, top_p, logit_processor=None) -> torch.LongTensor:
         device = encoder_outputs[0].device
         K = num_return_sequences
         enc_hidden = encoder_outputs[0]
@@ -466,10 +466,12 @@ class T5ForConditionalGeneration(nn.Module):
             attn = None
         decoder_input_ids = torch.full((batch_size * K, 1), self.config.decoder_start_token_id, dtype=torch.long, device=device)
         past_key_values = None
-        for _ in range(max_length - 1):
+        for step in range(max_length - 1):
             out = self.forward(encoder_outputs=(enc_hidden,), attention_mask=attn, decoder_input_ids=decoder_input_ids if past_key_values is None else decoder_input_ids[:, -1:], use_cache=True, past_key_values=past_key_values)
             past_key_values = out.past_key_values
             logits = out.logits[:, -1, :]
+            if logit_processor is not None:
+                logits = logit_processor(step, logits, decoder_input_ids)
             if temperature != 1.0:
                 logits = logits / temperature
             if top_k > 0:
@@ -486,14 +488,17 @@ class T5ForConditionalGeneration(nn.Module):
             decoder_input_ids = torch.cat([decoder_input_ids, next_token], dim=-1)
         return decoder_input_ids
 
-    def _greedy_generate(self, encoder_outputs, attention_mask, batch_size, max_length):
+    def _greedy_generate(self, encoder_outputs, attention_mask, batch_size, max_length, logit_processor=None):
         device = encoder_outputs[0].device
         decoder_input_ids = torch.full((batch_size, 1), self.config.decoder_start_token_id, dtype=torch.long, device=device)
         past_key_values = None
-        for _ in range(max_length - 1):
+        for step in range(max_length - 1):
             out = self.forward(encoder_outputs=encoder_outputs, attention_mask=attention_mask, decoder_input_ids=decoder_input_ids if past_key_values is None else decoder_input_ids[:, -1:], use_cache=True, past_key_values=past_key_values)
             past_key_values = out.past_key_values
-            next_token = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+            greedy_logits = out.logits[:, -1, :]
+            if logit_processor is not None:
+                greedy_logits = logit_processor(step, greedy_logits, decoder_input_ids)
+            next_token = greedy_logits.argmax(dim=-1, keepdim=True)
             decoder_input_ids = torch.cat([decoder_input_ids, next_token], dim=-1)
             if (next_token == self.config.eos_token_id).all():
                 break
